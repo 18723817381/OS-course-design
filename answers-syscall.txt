@@ -1,0 +1,2 @@
+Q: Why is it safe to copy in and copyout from user space using the current process's page table?
+A: Each process has its own page table that maps only that process's valid user addresses. copyin/copyout walk this page table, so an invalid user pointer fails rather than touching kernel memory. The kernel uses the current process's pagetable via myproc(), which is correct because the system call runs in the context of the calling process.
