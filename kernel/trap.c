@@ -65,6 +65,12 @@ usertrap(void)
     intr_on();
 
     syscall();
+  } else if(r_scause() == 13 || r_scause() == 15){
+    // 13 = load page fault, 15 = store page fault。
+    // COW 页被写（或读一个被标 COW 的页）时触发，做私有副本。
+    uint64 va = r_stval();
+    if(va >= MAXVA || cow_alloc(p->pagetable, va) != 0)
+      setkilled(p);
   } else if((which_dev = devintr()) != 0){
     // ok
   } else {
