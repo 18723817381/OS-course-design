@@ -71,10 +71,39 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
+// 一次 pgaccess() 调用允许扫描的最大页数。
+#define PGACCESS_MAX_PAGES 32
+
 int
 sys_pgaccess(void)
 {
-  // lab pgtbl: your code here.
+  uint64 base, maskaddr;
+  int n;
+  uint32 mask = 0;
+  struct proc *p = myproc();
+
+  argaddr(0, &base);     // 第一个用户虚拟地址
+  argint(1, &n);         // 要检查的页数
+  argaddr(2, &maskaddr); // 存放结果位掩码的用户缓冲区
+
+  if(n < 0 || n > PGACCESS_MAX_PAGES)
+    return -1;
+
+  for(int i = 0; i < n; i++){
+    pte_t *pte = walk(p->pagetable, base + i*PGSIZE, 0);
+    if(pte == 0 || (*pte & PTE_V) == 0)
+      return -1;
+    if(*pte & PTE_A){
+      mask |= (1u << i);
+      *pte &= ~PTE_A;  // 清除访问位，使下次调用只报告新的访问
+    }
+  }
+
+  // 刷新 TLB，确保后续页表遍历重新加载已清除的 PTE，而不是使用过期的 TLB 表项。
+  sfence_vma();
+
+  if(copyout(p->pagetable, maskaddr, (char *)&mask, sizeof(mask)) < 0)
+    return -1;
   return 0;
 }
 #endif
