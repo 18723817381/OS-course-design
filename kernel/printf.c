@@ -115,6 +115,26 @@ printf(char *fmt, ...)
     release(&pr.lock);
 }
 
+// 回溯并打印当前内核栈上各栈帧保存的返回地址。
+// s0(frame pointer) 指向当前栈帧中"已保存的返回地址"之上 8 字节处：
+//   返回地址存在 fp-8，调用者的帧指针存在 fp-16。
+// 每个内核栈独占一个按页对齐的页，故用 PGROUNDDOWN(fp) 判断是否还在同一页内。
+void
+backtrace(void)
+{
+  uint64 fp = r_fp();          // 当前帧指针
+  uint64 stackpage = PGROUNDDOWN(fp); // 当前内核栈所在页的起始地址
+
+  // 沿帧指针链表向上遍历，直到越过本栈页边界为止。
+  for(;;){
+    printf("%p\n", *(uint64*)(fp - 8)); // 打印该栈帧的返回地址
+    uint64 nextfp = *(uint64*)(fp - 16); // 取调用者的帧指针
+    if(PGROUNDDOWN(nextfp) != stackpage) // 下一帧不在同一页：已到栈底
+      break;
+    fp = nextfp;
+  }
+}
+
 void
 panic(char *s)
 {
@@ -122,6 +142,7 @@ panic(char *s)
   printf("panic: ");
   printf(s);
   printf("\n");
+  backtrace();
   panicked = 1; // freeze uart output from other CPUs
   for(;;)
     ;

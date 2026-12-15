@@ -140,6 +140,12 @@ found:
     return 0;
   }
 
+  // 初始化 alarm 相关字段：默认关闭报警、无处理程序、无挂起现场。
+  p->alarm_interval = 0;
+  p->alarm_handler = 0;
+  p->alarm_ticks = 0;
+  p->alarm_going = 0;
+
   // Set up new context to start executing at forkret,
   // which returns to user space.
   memset(&p->context, 0, sizeof(p->context));
