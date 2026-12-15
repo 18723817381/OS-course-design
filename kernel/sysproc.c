@@ -67,6 +67,7 @@ sys_sleep(void)
     sleep(&ticks, &tickslock);
   }
   release(&tickslock);
+  backtrace();
   return 0;
 }
 
@@ -90,4 +91,44 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// 设置周期性报警：每 n 个 tick 调用一次用户态 handler fn。
+// sigalarm(0, 0) 用于关闭报警。
+uint64
+sys_sigalarm(void)
+{
+  int n;
+  uint64 fn;
+  struct proc *p = myproc();
+
+  argint(0, &n);
+  argaddr(1, &fn);
+  if(n < 0)
+    return -1;
+
+  p->alarm_interval = n;
+  p->alarm_handler = fn;
+  p->alarm_ticks = n;   // 重新装填计数器
+  p->alarm_going = 0;
+  return 0;
+}
+
+// 报警处理函数结束：恢复被中断时的完整用户现场，
+// 使程序从当初被定时器打断的指令处继续执行。
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+  uint64 saved_a0;
+
+  // syscall() 会把本函数的返回值写入 trapframe->a0，
+  // 因此先记住备份现场里的 a0，下面恢复后再把它作为返回值，
+  // 从而保证 a0 不被 sigreturn 的返回值破坏（test3）。
+  saved_a0 = p->alarm_tf.a0;
+  *p->trapframe = p->alarm_tf;
+
+  p->alarm_going = 0;              // 允许下一次报警
+  p->alarm_ticks = p->alarm_interval; // 重新装填计数器
+  return saved_a0;
 }

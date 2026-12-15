@@ -101,6 +101,14 @@ struct proc {
   pagetable_t pagetable;       // User page table
   struct trapframe *trapframe; // data page for trampoline.S
   struct context context;      // swtch() here to run process
+
+  // alarm（周期性用户态定时器处理）
+  int alarm_interval;          // 报警间隔（tick 数），0 表示关闭
+  uint64 alarm_handler;        // 用户态处理函数地址
+  int alarm_ticks;             // 距离下次报警还剩多少 tick
+  int alarm_going;             // handler 是否正在运行（防止重入）
+  struct trapframe alarm_tf;   // 运行 handler 期间保存的完整现场
+
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
