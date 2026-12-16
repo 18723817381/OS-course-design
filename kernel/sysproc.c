@@ -93,7 +93,7 @@ sys_uptime(void)
   return xticks;
 }
 
-// Set the trace mask for the calling process.
+// 为当前调用进程设置 trace 掩码。
 uint64
 sys_trace(void)
 {
@@ -103,11 +103,11 @@ sys_trace(void)
   return 0;
 }
 
-// Copy sysinfo (free memory and process count) back to user space.
+// 将 sysinfo（空闲内存与进程数）拷贝回用户空间。
 uint64
 sys_sysinfo(void)
 {
-  uint64 addr;                 // user pointer to struct sysinfo
+  uint64 addr;                 // 指向 struct sysinfo 的用户空间指针
   struct sysinfo info;
 
   argaddr(0, &addr);

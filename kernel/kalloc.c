@@ -81,7 +81,7 @@ kalloc(void)
   return (void*)r;
 }
 
-// Return the number of free physical pages times PGSIZE (bytes).
+// 返回空闲物理页数量乘以 PGSIZE（字节数）。
 uint64
 freemem(void)
 {

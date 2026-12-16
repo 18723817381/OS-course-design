@@ -79,7 +79,7 @@ argstr(int n, char *buf, int max)
   return fetchstr(addr, buf, max);
 }
 
-// System call names, indexed by system call number, for trace.
+// 系统调用名称表，按系统调用号索引，用于 trace 打印。
 static char *syscallnames[] = {
   "", "fork", "exit", "wait", "pipe", "read", "kill", "exec",
   "fstat", "chdir", "dup", "getpid", "sbrk", "sleep", "uptime",

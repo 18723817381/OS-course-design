@@ -1,4 +1,4 @@
 struct sysinfo {
-  uint64 freemem;   // amount of free memory (bytes)
-  uint64 nproc;     // number of processes
+  uint64 freemem;   // 空闲内存大小（字节）
+  uint64 nproc;     // 进程数量
 };

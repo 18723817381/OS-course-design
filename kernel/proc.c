@@ -310,7 +310,7 @@ fork(void)
 
   safestrcpy(np->name, p->name, sizeof(p->name));
 
-  // inherit the parent's trace mask.
+  // 继承父进程的 trace 掩码。
   np->trace_mask = p->trace_mask;
 
   pid = np->pid;
@@ -690,7 +690,7 @@ procdump(void)
   }
 }
 
-// Return the number of processes that are not UNUSED.
+// 返回状态不为 UNUSED 的进程数量。
 uint64
 numproc(void)
 {

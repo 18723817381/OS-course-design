@@ -104,5 +104,5 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
-  int trace_mask;              // bitmask of syscalls to trace
+  int trace_mask;              // 要追踪的系统调用位掩码
 };
