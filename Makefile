@@ -188,12 +188,12 @@ UPROGS=\
 	$U/_grind\
 	$U/_wc\
 	$U/_zombie\
-	$U/sleep.c \
-    $U/pingpong.c \
-    $U/primes.c \
-    $U/find.c \
-    $U/xargs.c \
-    $U/time.c \
+	$U/_sleep\
+	$U/_pingpong\
+	$U/_primes\
+	$U/_find\
+	$U/_xargs\
+	$U/_time\
 
 
 
