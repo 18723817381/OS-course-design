@@ -315,7 +315,6 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
@@ -324,19 +323,77 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
+
+    // 只读（或不可写）页不会被写入，永远不会触发 COW。
+    // 直接原样共享映射即可，不要给它打 COW 标记，
+    // 否则退出/exec 路径的引用计数会错乱。
+    if((flags & PTE_W) == 0){
+      if(mappages(new, i, PGSIZE, pa, flags) != 0)
+        goto err;
+      incref((void*)pa);
+      continue;
     }
+
+    // 写时复制：父子共享同一个物理页，不实际拷贝内容。
+    // 去掉可写位，打上 COW 标记，这样任一方写入都会触发缺页异常。
+    flags &= ~PTE_W;
+    flags |= PTE_COW;
+
+    // 父进程和子进程的 PTE 都要更新为 COW（不可写）。
+    *pte = PA2PTE(pa) | flags;
+
+    // 子进程映射到同一个物理页。
+    if(mappages(new, i, PGSIZE, pa, flags) != 0)
+      goto err;
+
+    // 该物理页多了一个映射者。
+    incref((void*)pa);
   }
   return 0;
 
  err:
+  // 失败回滚：释放 new 中已建立的映射。由于这些页是共享的，
+  // uvmunmap 的 kfree 会把计数减回去（只有降到 0 才真正释放）。
   uvmunmap(new, 0, i / PGSIZE, 1);
   return -1;
+}
+
+// 处理写时复制缺页：为 va 所在的 COW 页做一个私有副本，
+// 并把当前进程的 PTE 改成指向新页、可写、无 COW 标记。
+// 成功返回 0，失败返回 -1。
+int
+cow_alloc(pagetable_t pagetable, uint64 va)
+{
+  pte_t *pte;
+  uint64 pa;
+  uint flags;
+  char *mem;
+
+  va = PGROUNDDOWN(va);
+  if((pte = walk(pagetable, va, 0)) == 0)
+    return -1;
+  if((*pte & PTE_V) == 0)
+    return -1;
+  // 只处理带 COW 标记的页，其它缺页交给常规逻辑。
+  if((*pte & PTE_COW) == 0)
+    return -1;
+
+  pa = PTE2PA(*pte);
+  if((mem = kalloc()) == 0)
+    return -1;
+
+  // 复制整页内容，保证私有副本的数据一致。
+  memmove(mem, (char*)pa, PGSIZE);
+
+  // 新页：去掉 COW 位，恢复可写位。
+  flags = PTE_FLAGS(*pte);
+  flags &= ~PTE_COW;
+  flags |= PTE_W;
+  *pte = PA2PTE((uint64)mem) | flags | PTE_V;
+
+  // 旧物理页少了一个引用者；若为 0 则被真正释放。
+  kfree((void*)pa);
+  return 0;
 }
 
 // mark a PTE invalid for user access.
@@ -366,8 +423,17 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     if(va0 >= MAXVA)
       return -1;
     pte = walk(pagetable, va0, 0);
-    if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0 ||
-       (*pte & PTE_W) == 0)
+    if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0)
+      return -1;
+    // 内核写用户 COW 页：先做私有副本再写。
+    if((*pte & PTE_COW) != 0){
+      if(cow_alloc(pagetable, va0) != 0)
+        return -1;
+      pte = walk(pagetable, va0, 0);
+      if(pte == 0)
+        return -1;
+    }
+    if((*pte & PTE_W) == 0)
       return -1;
     pa0 = PTE2PA(*pte);
     n = PGSIZE - (dstva - va0);

@@ -23,6 +23,11 @@ struct {
   struct run *freelist;
 } kmem;
 
+// 每个物理页的引用计数，索引为 物理地址 / PGSIZE。
+// 一个物理页可能被多个进程的页表同时映射（COW fork），
+// 只有当映射数降到 0 时才能真正释放该页。
+int refcnt[PHYSTOP / PGSIZE];
+
 void
 kinit()
 {
@@ -51,14 +56,30 @@ kfree(void *pa)
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
+  int idx = (uint64)pa / PGSIZE;
+
+  // 整个判断+递减+释放必须在同一个临界区内完成，否则多核下
+  // 两个 CPU 同时 kfree 同一物理页的不同映射时会破坏引用计数。
+  acquire(&kmem.lock);
+
+  // freerange 初始化时计数为 0，直接当作可释放。
+  // .count>1 表示还有其它映射，只递减，不真正释放。
+  if(refcnt[idx] > 1){
+    refcnt[idx]--;
+    release(&kmem.lock);
+    return;
+  }
+
+  // 最后一个引用：真正归还到空闲链表。
+  refcnt[idx] = 0;
+
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
 
   r = (struct run*)pa;
-
-  acquire(&kmem.lock);
   r->next = kmem.freelist;
   kmem.freelist = r;
+
   release(&kmem.lock);
 }
 
@@ -76,9 +97,32 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if(r)
+  if(r){
     memset((char*)r, 5, PGSIZE); // fill with junk
+    refcnt[(uint64)r / PGSIZE] = 1; // 新分配的页有一个引用者
+  }
   return (void*)r;
+}
+
+// 增加一个物理页的引用计数（fork 共享页时调用）。
+void
+incref(void *pa)
+{
+  int idx = (uint64)pa / PGSIZE;
+  acquire(&kmem.lock);
+  refcnt[idx]++;
+  release(&kmem.lock);
+}
+
+// 返回物理页当前的引用计数。
+int
+krefcount(void *pa)
+{
+  int idx = (uint64)pa / PGSIZE;
+  acquire(&kmem.lock);
+  int n = refcnt[idx];
+  release(&kmem.lock);
+  return n;
 }
 
 // 返回空闲物理页数量乘以 PGSIZE（字节数）。
