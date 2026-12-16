@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -90,4 +91,30 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// 为当前调用进程设置 trace 掩码。
+uint64
+sys_trace(void)
+{
+  int mask;
+  argint(0, &mask);
+  myproc()->trace_mask = mask;
+  return 0;
+}
+
+// 将 sysinfo（空闲内存与进程数）拷贝回用户空间。
+uint64
+sys_sysinfo(void)
+{
+  uint64 addr;                 // 指向 struct sysinfo 的用户空间指针
+  struct sysinfo info;
+
+  argaddr(0, &addr);
+  info.freemem = freemem();
+  info.nproc = numproc();
+
+  if(copyout(myproc()->pagetable, addr, (char *)&info, sizeof(info)) < 0)
+    return -1;
+  return 0;
 }

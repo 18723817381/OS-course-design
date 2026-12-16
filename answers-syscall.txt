@@ -1,0 +1,40 @@
+syscall lab —— GDB 练习问答（对应 MIT 6.1810 2023 syscall.html）
+
+Q1: Looking at the backtrace output, which function called syscall?
+A1: usertrap() called syscall(). 在 kernel/trap.c 的 usertrap() 中，当 r_scause() == 8（来自用户态的 ecall / 系统调用陷阱）时调用 syscall()。调用链为：
+    usertrap() -> syscall() -> syscalls[num]()（例如 sys_exec）。
+    所以从 gdb 的 backtrace 看，syscall 的直接调用者是 usertrap。
+
+Q2: What is the value of p->trapframe->a7 and what does that value represent?
+A2: a7 = 7，即 SYS_exec。在 kernel/syscall.h 中 #define SYS_exec 7。
+    a7 是 RISC-V 的系统调用号寄存器：用户程序把要调用的系统调用编号放入 a7，
+    然后执行 ecall 陷入内核；内核在 syscall() 中读取 p->trapframe->a7 得到该编号，
+    用它索引 syscalls[] 函数表来决定执行哪个系统调用。
+    此时值是 7，是因为第一个用户程序 user/initcode.S 执行的是 exec("/init")：
+        li a7, SYS_exec
+        ecall
+
+Q3: The processor is running in kernel mode; what was the previous mode the CPU was in?
+A3: 上一个模式是 User mode（用户态）。sstatus 的 SPP 位（SSTATUS_SPP = 1<<8）表示陷阱发生前的特权级：
+    SPP=1 表示之前是 Supervisor，SPP=0 表示之前是 User。
+    由于这是从用户态通过 ecall 陷入内核的陷阱，SPP=0，即进入内核前 CPU 处于用户态。
+
+Q4: 把 syscall() 开头的 "num = p->trapframe->a7;" 换成 "num = *(int *)0;" 后内核 panic。
+    Which assembly instruction is the kernel panicking at, and which register corresponds to num?
+A4: 在 kernel/kernel.asm 中按打印的 sepc（官方示例为 0x000000008000215a）定位，
+    panic 处的指令是一条从地址 0 取数的 load，例如：
+        lw a5, 0(zero)      # 或 ld a5, 0(zero)
+    也就是把地址 0 处的 4/8 字节读到寄存器 a5。
+    对应到 C 源码就是 "num = *(int *)0;"，因此变量 num 对应的寄存器是 a5
+    （编译器随后用 sext.w 把符号扩展结果放到 s3 中保存 num 的值）。
+    注意：你的代码里 num 来自 "ld a5,168(s2); sext.w s3,a5"，所以 num 主要落在 a5/s3。
+
+Q5: Why does the kernel crash? Is address 0 mapped in the kernel address space?
+    What is the name and pid of the binary that was running when the kernel panicked?
+A5: 内核崩溃是因为执行了从地址 0 取数的指令（*(int *)0）。地址 0 在内核地址空间中并没有映射
+    （见 xv6 book 图 3-3：内核直接映射的是 KERNBASE 及以上的地址，低地址 0 未映射），
+    因此取数触发页错误。这一点由 scause = 0xd（13 = load page fault）证实：
+    13 表示“从不允许的地址 load 数据”的缺页异常，说明该 load 访问了未映射的地址 0。
+    结合 sepc 指向 syscall() 内那条 load 指令，可确认是这句解引用空指针导致的缺页。
+    崩溃时正在运行的进程是第一个用户程序 initcode（它的二进制名是 "initcode"，pid = 1），
+    它正是在执行 exec("/init") 的系统调用过程中陷入 syscall()，从而触发了这个 bug。
