@@ -1,14 +1,13 @@
 //
-// tests for copy-on-write fork() assignment.
+// copy-on-write fork() 实验的测试程序。
 //
 
 #include "kernel/types.h"
 #include "kernel/memlayout.h"
 #include "user/user.h"
 
-// allocate more than half of physical memory,
-// then fork. this will fail in the default
-// kernel, which does not support copy-on-write.
+// 分配超过一半的物理内存，然后 fork。
+// 在不支持 copy-on-write 的默认内核中，这里会失败。
 void
 simpletest()
 {
@@ -46,10 +45,9 @@ simpletest()
   printf("ok\n");
 }
 
-// three processes all write COW memory.
-// this causes more than half of physical memory
-// to be allocated, so it also checks whether
-// copied pages are freed.
+// 三个进程都写 COW 内存。
+// 这会导致分配超过一半的物理内存，
+// 因此也顺便检查复制出来的页是否被正确释放。
 void
 threetest()
 {
@@ -123,7 +121,7 @@ char junk2[4096];
 char buf[4096];
 char junk3[4096];
 
-// test whether copyout() simulates COW faults.
+// 测试 copyout() 是否正确模拟 COW 缺页。
 void
 filetest()
 {
@@ -182,7 +180,7 @@ main(int argc, char *argv[])
 {
   simpletest();
 
-  // check that the first simpletest() freed the physical memory.
+  // 检查第一次 simpletest() 是否已释放物理内存。
   simpletest();
 
   threetest();
