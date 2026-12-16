@@ -344,7 +344,30 @@ endif
 print-gdbport:
 	@echo $(GDBPORT)
 
+# 本仓库已把多个实验合并到同一分支，make grade 依次测试全部实验。
+# 评分脚本内部的 make 依赖 conf/lab.mk，因此循环里临时切换 LAB 并在结束时恢复。
+GRADELABS = util syscall cow pgtbl traps
+
 grade:
+	@echo "===== 依次测试所有实验: $(GRADELABS) ====="
+	@ORIG=$$(cat conf/lab.mk); \
+	 rm -f /tmp/xv6-grade-scores; \
+	 trap 'printf "%s\n" "$$ORIG" > conf/lab.mk' EXIT; \
+	 for lab in $(GRADELABS); do \
+	   echo ""; echo "########## $$lab ##########"; \
+	   printf 'LAB=%s\n' "$$lab" > conf/lab.mk; \
+	   $(MAKE) clean >/dev/null || continue; \
+	   ./grade-lab-$$lab $(GRADEFLAGS) | tee /tmp/xv6-grade-$$lab.log; \
+	   grep -E '^Score:' /tmp/xv6-grade-$$lab.log >> /tmp/xv6-grade-scores || \
+	     echo "Score: 0/0 ($$lab 未产生分数)" >> /tmp/xv6-grade-scores; \
+	 done; \
+	 printf "%s\n" "$$ORIG" > conf/lab.mk; \
+	 trap - EXIT
+	@echo ""; echo "================ 各实验得分 ================"
+	@cat /tmp/xv6-grade-scores
+
+# 只测试单一实验（默认 LAB，用于单独调试或迁移分支）
+grade-one:
 	@echo $(MAKE) clean
 	@$(MAKE) clean || \
           (echo "'make clean' failed.  HINT: Do you have another running instance of xv6?" && exit 1)

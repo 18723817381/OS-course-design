@@ -142,7 +142,9 @@ panic(char *s)
   printf("panic: ");
   printf(s);
   printf("\n");
+#ifdef LAB_TRAPS
   backtrace();
+#endif
   panicked = 1; // freeze uart output from other CPUs
   for(;;)
     ;
