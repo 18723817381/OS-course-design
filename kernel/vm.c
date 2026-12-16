@@ -273,6 +273,33 @@ uvmdealloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz)
   return newsz;
 }
 
+// 打印页表的内容（pgtbl 实验）。
+// 对每个有效的 PTE，打印它在页表中的下标、原始值以及物理地址，
+// 并按页表树的层级数缩进，每深一层多打印一个 " .."。
+static void
+vmprint_walk(pagetable_t pagetable, int depth)
+{
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pagetable[i];
+    if(pte & PTE_V){
+      for(int j = 0; j <= depth; j++)
+        printf(" ..");
+      printf("%d: pte %p pa %p\n", i, pte, PTE2PA(pte));
+
+      // R/W/X 位均未置位的 PTE 指向下一级页表页。
+      if((pte & (PTE_R|PTE_W|PTE_X)) == 0)
+        vmprint_walk((pagetable_t)PTE2PA(pte), depth + 1);
+    }
+  }
+}
+
+void
+vmprint(pagetable_t pagetable)
+{
+  printf("page table %p\n", pagetable);
+  vmprint_walk(pagetable, 0);
+}
+
 // Recursively free page-table pages.
 // All leaf mappings must already have been removed.
 void

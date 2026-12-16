@@ -82,9 +82,23 @@ usertrap(void)
   if(killed(p))
     exit(-1);
 
-  // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  // 定时器中断：处理周期性报警。
+  if(which_dev == 2){
+    // 只有设置了报警(interval>0)、且上一个 handler 尚未返回(!going)
+    // 时才递减计数器，从而避免 handler 重入(test2)。
+    if(p->alarm_interval > 0 && p->alarm_going == 0){
+      p->alarm_ticks--;
+      if(p->alarm_ticks <= 0){
+        // 保存被中断瞬间的完整用户现场，供 sigreturn() 恢复。
+        p->alarm_tf = *p->trapframe;
+        p->alarm_going = 1;
+        // 让 usertrapret() 返回到用户态的 handler，而不是被打断的指令。
+        // 注意 handler 地址可能合法地为 0，故不能用它判断报警是否开启。
+        p->trapframe->epc = p->alarm_handler;
+      }
+    }
     yield();
+  }
 
   usertrapret();
 }

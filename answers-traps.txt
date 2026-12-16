@@ -1,0 +1,48 @@
+Traps lab - RISC-V assembly answers
+
+1) Which registers hold function arguments? Which register holds 13 when main calls printf?
+   RISC-V passes integer/pointer arguments in registers a0, a1, a2, ... in order.
+   In main's assembly (user/call.asm):
+       24: li a2,13
+       26: li a1,12
+       28: auipc a0,0x0 / 2c: addi a0,a0,1992  -> a0 = 0x7f0 (the format string)
+   So the argument 13 is held in register a2. (a0 = format string, a1 = 12 = f(8)+1.)
+
+2) Where are the calls to f and g in main's assembly?
+   There is no jal/call to f or g in main. The compiler inlined both functions:
+   f(8) = g(8) = 8+3 = 11, so f(8)+1 = 12 became the compile-time constant
+   "li a1,12" (call.asm line 46). The bodies of f and g still appear as standalone
+   functions, but main never branches to them.
+
+3) Where is the printf function's address found?
+   It is computed by auipc+jalr in main:
+       30: auipc ra,0x0
+       34: jalr 1536(ra) # 630 <printf>
+   The disassembler annotates it as 0x630, and the symbol table shows
+   "0000000000000630 <printf>:" in user/call.asm. So printf is at 0x630.
+
+4) After the jalr to printf in main, what value is in ra?
+   jalr writes the return address (the address of the next instruction) into ra.
+   The jalr to printf is at PC 0x34, so the next instruction is at 0x38.
+   Therefore ra = 0x38 (0x34 + 4).
+
+5) Output of:
+       unsigned int i = 0x00646c72;
+       printf("H%x Wo%s", 57616, &i);
+   Output: "He110 World"
+   Explanation: 57616 decimal = 0xE110, so %x prints "e110". The int i is stored
+   little-endian, so its bytes in memory are 0x72 0x6c 0x64 0x00 = ASCII 'r','l','d','\0',
+   and %s prints "rld". Hence "He110 World".
+   If RISC-V were big-endian, to get the same output one would set i = 0x726c6400
+   (so that its bytes become 0x72,0x6c,0x64,0x00 in big-endian order, i.e. "rld").
+   57616 would NOT need to change: %x prints the numeric value, and 0xE110 is a
+   number, independent of byte order; the "e110" text is the same either way.
+
+6) What does printf("x=%d y=%d", 3) print, and why is it not a specific value?
+   It prints "x=3 y=<garbage/undefined>". Only one argument is supplied, but the
+   format has two %d conversions. printf blindly reads the second integer argument
+   from the argument register (a2) / stack slot reserved for varargs. Since the caller
+   never placed a second argument there, printf reads whatever value happens to be
+   left in a2 (an undefined value). Hence y is an unpredictable leftover, not a fixed
+   number. On a native x86-64 host this happened to print y=0, but on RISC-V xv6 the
+   value is whatever a2 contained at the call site -- it is undefined behavior.
