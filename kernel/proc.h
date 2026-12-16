@@ -100,6 +100,9 @@ struct proc {
   uint64 sz;                   // Size of process memory (bytes)
   pagetable_t pagetable;       // User page table
   struct trapframe *trapframe; // data page for trampoline.S
+#ifdef LAB_PGTBL
+  struct usyscall *usyscall;   // 与用户态共享的只读页（供 ugetpid 使用）
+#endif
   struct context context;      // swtch() here to run process
 
   // alarm（周期性用户态定时器处理）

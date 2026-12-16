@@ -272,6 +272,7 @@ clean:
 	$U/initcode $U/initcode.out $K/kernel $U/usys.S \
 	mkfs/mkfs fs.img .gdbinit \
 	$(UPROGS) \
+	*.zip \
 	ph barrier
 
 # try to generate a unique GDB port
