@@ -215,6 +215,22 @@ sys_setpriority(void)
   acquire(&p->lock);
   old = p->priority;
   p->priority = prio;
+  p->dyn_priority = prio;
+  p->wait_count = 0;
+  p->cpu_count = 0;
   release(&p->lock);
   return old;
+}
+
+// 切换调度方案：0 = 静态优先级，1 = 带老化的动态优先级。
+// 返回切换前的方案，参数非法返回 -1。
+uint64
+sys_setschedpolicy(void)
+{
+  int policy;
+
+  argint(0, &policy);
+  if(policy != 0 && policy != 1)
+    return -1;
+  return setschedpolicy(policy);
 }

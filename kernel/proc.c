@@ -15,6 +15,32 @@ struct proc *initproc;
 int nextpid = 1;
 struct spinlock pid_lock;
 
+// sched_aging 默认 0（静态优先级方案），由 setschedpolicy() 切换。
+// 动态方案里 dyn_priority 双向变化：等待升级、占用 CPU 降级。
+// 默认关闭使五个实验基线与静态方案完全一致，便于同一内核内做方案对比。
+static volatile int sched_aging = 0;
+
+int
+setschedpolicy(int policy)
+{
+  int old = sched_aging;
+  struct proc *p;
+
+  sched_aging = (policy != 0);
+  // 切换方案时把动态状态复位到静态基准，保证两轮对比起点一致。
+  for(p = proc; p < &proc[NPROC]; p++){
+    acquire(&p->lock);
+    if(p->state != UNUSED){
+      p->dyn_priority = p->priority;
+      p->wait_count = 0;
+      p->cpu_count = 0;
+    }
+    release(&p->lock);
+  }
+  __sync_synchronize();
+  return old;
+}
+
 extern void forkret(void);
 static void freeproc(struct proc *p);
 
@@ -125,6 +151,9 @@ found:
   p->pid = allocpid();
   p->state = USED;
   p->priority = DEFAULT_PRIORITY;
+  p->dyn_priority = DEFAULT_PRIORITY;
+  p->wait_count = 0;
+  p->cpu_count = 0;
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -186,6 +215,9 @@ freeproc(struct proc *p)
   p->sz = 0;
   p->pid = 0;
   p->priority = DEFAULT_PRIORITY;
+  p->dyn_priority = DEFAULT_PRIORITY;
+  p->wait_count = 0;
+  p->cpu_count = 0;
   p->parent = 0;
   p->name[0] = 0;
   p->chan = 0;
@@ -352,6 +384,7 @@ fork(void)
   // 继承父进程的 trace 掩码与静态优先级。
   np->trace_mask = p->trace_mask;
   np->priority = p->priority;
+  np->dyn_priority = p->priority;
 
   pid = np->pid;
 
@@ -480,7 +513,8 @@ wait(uint64 addr)
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
-//  - choose the RUNNABLE process with the highest static priority.
+//  - choose the RUNNABLE process with the highest priority
+//    (static priority, or dyn_priority when dynamic aging is enabled).
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
@@ -490,7 +524,7 @@ scheduler(void)
   struct proc *p, *best;
   struct cpu *c = mycpu();
   int next = 0;      // 同优先级轮转的扫描起点
-  int bestprio, i, k;
+  int bestprio, eff, i, k;
 
   c->proc = 0;
   for(;;){
@@ -499,7 +533,6 @@ scheduler(void)
     // processes are waiting.
     intr_on();
 
-    // 遍历整个进程表挑选优先级最高的就绪进程。
     // 同优先级时从上次选中进程之后开始扫描，保持轮转公平；
     // 选定时不持有 best->lock，避免跨进程持锁造成死锁。
     best = 0;
@@ -508,9 +541,12 @@ scheduler(void)
       i = (next + k) % NPROC;
       p = &proc[i];
       acquire(&p->lock);
-      if(p->state == RUNNABLE && p->priority > bestprio){
-        best = p;
-        bestprio = p->priority;
+      if(p->state == RUNNABLE){
+        eff = sched_aging ? p->dyn_priority : p->priority;
+        if(eff > bestprio){
+          best = p;
+          bestprio = eff;
+        }
       }
       release(&p->lock);
     }
@@ -528,6 +564,17 @@ scheduler(void)
       continue;
     }
 
+    if(sched_aging){
+      // 被选中：等待计数清零；累计占用 CPU 够久就降低动态优先级。
+      best->wait_count = 0;
+      best->cpu_count++;
+      if(best->cpu_count >= CPU_QUANTUM){
+        best->cpu_count = 0;
+        if(best->dyn_priority > MIN_DYN_PRIORITY)
+          best->dyn_priority--;
+      }
+    }
+
     // Switch to chosen process.  It is the process's job
     // to release its lock and then reacquire it
     // before jumping back to us.
@@ -539,6 +586,24 @@ scheduler(void)
     // It should have changed its p->state before coming back.
     c->proc = 0;
     release(&best->lock);
+
+    if(sched_aging){
+      // 本轮没被选中的就绪进程：等待计数 +1，等待够久就升动态优先级，
+      // 防止低优先级长期得不到调度（老化）。
+      for(k = 0; k < NPROC; k++){
+        p = &proc[k];
+        acquire(&p->lock);
+        if(p->state == RUNNABLE){
+          p->wait_count++;
+          if(p->wait_count >= AGING_QUANTUM){
+            p->wait_count = 0;
+            if(p->dyn_priority < MAX_DYN_PRIORITY)
+              p->dyn_priority++;
+          }
+        }
+        release(&p->lock);
+      }
+    }
   }
 }
 
@@ -751,7 +816,8 @@ procdump(void)
       state = states[p->state];
     else
       state = "???";
-    printf("%d %s %s priority %d\n", p->pid, state, p->name, p->priority);
+    printf("%d %s %s priority %d dyn %d wait %d cpu %d\n", p->pid, state,
+           p->name, p->priority, p->dyn_priority, p->wait_count, p->cpu_count);
   }
 }
 

@@ -85,7 +85,7 @@ static char *syscallnames[] = {
   "fstat", "chdir", "dup", "getpid", "sbrk", "sleep", "uptime",
   "open", "write", "mknod", "unlink", "link", "mkdir", "close",
   "trace", "sysinfo", "sigalarm", "sigreturn", "symlink",
-  "mmap", "munmap", "connect", "pgaccess", "setpriority"
+  "mmap", "munmap", "connect", "pgaccess", "setpriority", "setschedpolicy"
 };
 
 // Prototypes for the functions that handle system calls.
@@ -122,6 +122,7 @@ extern uint64 sys_connect(void);
 extern uint64 sys_pgaccess(void);
 #endif
 extern uint64 sys_setpriority(void);
+extern uint64 sys_setschedpolicy(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -158,6 +159,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_pgaccess] sys_pgaccess,
 #endif
 [SYS_setpriority] sys_setpriority,
+[SYS_setschedpolicy] sys_setschedpolicy,
 };
 
 
@@ -173,7 +175,8 @@ syscall(void)
     // Use num to lookup the system call function for num, call it,
     // and store its return value in p->trapframe->a0
     p->trapframe->a0 = syscalls[num]();
-    if((p->trace_mask & (1U << num)) != 0)
+    // trace_mask 是 32 位，系统调用号 >= 32 不参与 trace 位图。
+    if(num < 32 && (p->trace_mask & (1U << num)) != 0)
       printf("%d: syscall %s -> %d\n", p->pid, syscallnames[num], p->trapframe->a0);
   } else {
     printf("%d %s: unknown sys call %d\n",

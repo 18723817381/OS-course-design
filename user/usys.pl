@@ -43,3 +43,4 @@ entry("sigreturn");
 entry("connect");
 entry("pgaccess");
 entry("setpriority");
+entry("setschedpolicy");

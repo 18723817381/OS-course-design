@@ -102,6 +102,7 @@ struct proc*    myproc();
 uint64          numproc(void);
 void            procinit(void);
 void            scheduler(void) __attribute__((noreturn));
+int             setschedpolicy(int);
 void            sched(void);
 void            sleep(void*, struct spinlock*);
 void            userinit(void);

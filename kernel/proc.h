@@ -86,6 +86,14 @@ enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 #define DEFAULT_PRIORITY 5
 #define MAX_PRIORITY     31
 
+// 带老化的动态优先级：dyn_priority 才是调度比较用的值，
+// 连续等待 AGING_QUANTUM 个调度轮 → 升 1 级（防饥饿），
+// 连续占用 CPU_QUANTUM 个调度轮 → 降 1 级（惩罚长期占 CPU）。
+#define AGING_QUANTUM    3
+#define CPU_QUANTUM      1
+#define MIN_DYN_PRIORITY 0
+#define MAX_DYN_PRIORITY 31
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -96,7 +104,10 @@ struct proc {
   int killed;                  // If non-zero, have been killed
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
-  int priority;                // Static scheduling priority (higher runs first)
+  int priority;                // Static base priority (set by setpriority)
+  int dyn_priority;            // Dynamic priority actually used by scheduler
+  int wait_count;              // Consecutive rounds spent waiting to be scheduled
+  int cpu_count;               // Consecutive rounds spent getting CPU
 
   // wait_lock must be held when using this:
   struct proc *parent;         // Parent process

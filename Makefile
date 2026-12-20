@@ -195,6 +195,7 @@ UPROGS=\
 	$U/_xargs\
 	$U/_time\
 	$U/_priotest\
+	$U/_agetest\
 
 
 
