@@ -124,6 +124,7 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->priority = DEFAULT_PRIORITY;
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -184,6 +185,7 @@ freeproc(struct proc *p)
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
+  p->priority = DEFAULT_PRIORITY;
   p->parent = 0;
   p->name[0] = 0;
   p->chan = 0;
@@ -347,8 +349,9 @@ fork(void)
 
   safestrcpy(np->name, p->name, sizeof(p->name));
 
-  // 继承父进程的 trace 掩码。
+  // 继承父进程的 trace 掩码与静态优先级。
   np->trace_mask = p->trace_mask;
+  np->priority = p->priority;
 
   pid = np->pid;
 
@@ -477,15 +480,17 @@ wait(uint64 addr)
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
-//  - choose a process to run.
+//  - choose the RUNNABLE process with the highest static priority.
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
 void
 scheduler(void)
 {
-  struct proc *p;
+  struct proc *p, *best;
   struct cpu *c = mycpu();
+  int next = 0;      // 同优先级轮转的扫描起点
+  int bestprio, i, k;
 
   c->proc = 0;
   for(;;){
@@ -494,22 +499,46 @@ scheduler(void)
     // processes are waiting.
     intr_on();
 
-    for(p = proc; p < &proc[NPROC]; p++) {
+    // 遍历整个进程表挑选优先级最高的就绪进程。
+    // 同优先级时从上次选中进程之后开始扫描，保持轮转公平；
+    // 选定时不持有 best->lock，避免跨进程持锁造成死锁。
+    best = 0;
+    bestprio = -1;
+    for(k = 0; k < NPROC; k++){
+      i = (next + k) % NPROC;
+      p = &proc[i];
       acquire(&p->lock);
-      if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
+      if(p->state == RUNNABLE && p->priority > bestprio){
+        best = p;
+        bestprio = p->priority;
       }
       release(&p->lock);
     }
+    if(best == 0)
+      continue;
+
+    next = (int)(best - proc) + 1;
+    if(next >= NPROC)
+      next = 0;
+
+    // 另一个 CPU 可能已抢先选中该进程，重新检查状态。
+    acquire(&best->lock);
+    if(best->state != RUNNABLE){
+      release(&best->lock);
+      continue;
+    }
+
+    // Switch to chosen process.  It is the process's job
+    // to release its lock and then reacquire it
+    // before jumping back to us.
+    best->state = RUNNING;
+    c->proc = best;
+    swtch(&c->context, &best->context);
+
+    // Process is done running for now.
+    // It should have changed its p->state before coming back.
+    c->proc = 0;
+    release(&best->lock);
   }
 }
 
@@ -722,8 +751,7 @@ procdump(void)
       state = states[p->state];
     else
       state = "???";
-    printf("%d %s %s", p->pid, state, p->name);
-    printf("\n");
+    printf("%d %s %s priority %d\n", p->pid, state, p->name, p->priority);
   }
 }
 

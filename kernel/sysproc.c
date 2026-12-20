@@ -199,3 +199,22 @@ sys_sigreturn(void)
   p->alarm_ticks = p->alarm_interval; // 重新装填计数器
   return saved_a0;
 }
+
+// 设置当前进程的静态优先级（数值越大优先级越高）。
+// 成功返回旧优先级，参数越界返回 -1。
+uint64
+sys_setpriority(void)
+{
+  int prio, old;
+  struct proc *p = myproc();
+
+  argint(0, &prio);
+  if(prio < 0 || prio > MAX_PRIORITY)
+    return -1;
+
+  acquire(&p->lock);
+  old = p->priority;
+  p->priority = prio;
+  release(&p->lock);
+  return old;
+}

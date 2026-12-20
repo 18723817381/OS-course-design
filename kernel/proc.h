@@ -81,6 +81,11 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+// 静态优先级：数值越大优先级越高，0 最低。
+// setpriority() 接受 [0, MAX_PRIORITY]，新进程默认 DEFAULT_PRIORITY。
+#define DEFAULT_PRIORITY 5
+#define MAX_PRIORITY     31
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -91,6 +96,7 @@ struct proc {
   int killed;                  // If non-zero, have been killed
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
+  int priority;                // Static scheduling priority (higher runs first)
 
   // wait_lock must be held when using this:
   struct proc *parent;         // Parent process
